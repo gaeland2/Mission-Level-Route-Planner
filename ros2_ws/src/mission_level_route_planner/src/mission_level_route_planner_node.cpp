@@ -159,10 +159,7 @@ class MissionRoutePlannerNode : public rclcpp::Node
 
         start_pose = {p.x, p.y, raised_z};
         this->set_parameter(rclcpp::Parameter("start_pose", start_pose));
-        RCLCPP_INFO(
-          rclcpp::get_logger("rclcpp"),
-          "initial pose (subscribed from rviz): %.2f %.2f %.2f set",
-          p.x, p.y, raised_z);
+        RCLCPP_INFO(get_logger(), "\033[94mInitial pose\033[0m set: %.2f %.2f %.2f", p.x, p.y, raised_z);
 
         // The grid only depends on the octomap, so don't rebuild it here.
         publishPath();
@@ -180,10 +177,7 @@ class MissionRoutePlannerNode : public rclcpp::Node
         const double raised_z = p.z + offset_above_ground; // Raise z to prevent the safety margin from overlapping with the ground
 
         goal_pose = {p.x, p.y, raised_z};
-        RCLCPP_INFO(
-          rclcpp::get_logger("rclcpp"),
-          "goal pose (subscribed from rviz): %.2f %.2f %.2f set",
-          p.x, p.y, raised_z);
+        RCLCPP_INFO(get_logger(), "\033[91mGoal pose\033[0m set: %.2f %.2f %.2f", p.x, p.y, raised_z);
         publishPath();
       }
 
@@ -192,18 +186,18 @@ class MissionRoutePlannerNode : public rclcpp::Node
     {
         octomap::AbstractOcTree* abstract = octomap_msgs::msgToMap(*msg);
         if (!abstract) {
-            RCLCPP_WARN(get_logger(), "Failed to convert Octomap message");
+            RCLCPP_ERROR(get_logger(), "Failed to convert OctoMap message.");
             return;
         }
 
         auto* tree = dynamic_cast<octomap::OcTree*>(abstract);
         if (!tree) {
-            RCLCPP_WARN(get_logger(), "Message is not an OcTree");
+            RCLCPP_ERROR(get_logger(), "Message is not an OcTree.");
             delete abstract;
             return;
         }
         else if (tree) {
-          RCLCPP_INFO(rclcpp::get_logger("rclcpp"), "Octomap Initialized....");
+          RCLCPP_INFO(get_logger(), "OctoMap initialized.");
         }
 
 
@@ -222,13 +216,14 @@ class MissionRoutePlannerNode : public rclcpp::Node
         return;
       }
       if (start_pose.size() != 3) {
-        RCLCPP_WARN(get_logger(), "Cannot build occupancy grid: start_pose must contain x, y, z");
+        RCLCPP_ERROR(get_logger(), "Cannot build occupancy grid: start_pose must contain x, y, z");
         return;
       }
 
+      RCLCPP_INFO(get_logger(), "Building occupancy grid...");
       grid = getOccupancyGrid(_octree);
       grid->set_safety_margin(this->get_parameter("safety_margin").as_double());
-      RCLCPP_INFO(get_logger(), "OccupancyGrid built from OctoMap.");
+      RCLCPP_INFO(get_logger(), "Occupancy grid complete.");
       publishPath();
     }
 
@@ -253,13 +248,10 @@ class MissionRoutePlannerNode : public rclcpp::Node
 
       if (status == PlanStatus::OK) {
         const PlanResult result = planner.plan(request);
-        RCLCPP_INFO(
-          get_logger(), "Plan %s: %d nodes expanded in %.2f s",
-          mission_level_route_planner::to_string(result.status),
-          result.nodes_expanded, result.compute_time_s);
+        
         if (!result.success() || result.path.empty()) {
-          RCLCPP_WARN(
-            get_logger(), "No path published (status %s).",
+          RCLCPP_ERROR(
+            get_logger(), "Path failed. Status: %s",
             mission_level_route_planner::to_string(result.status));
         } else {
           path.poses.reserve(result.path.size());
@@ -273,18 +265,24 @@ class MissionRoutePlannerNode : public rclcpp::Node
             pose.pose.orientation.w = 1.0;
             path.poses.push_back(std::move(pose));
           }
+
+          _pathPublisher->publish(path);
+          
+          if (!path.poses.empty()) {
+            RCLCPP_INFO(get_logger(), "Path \033[92msuccessfully\033[0m generated.");
+
+            RCLCPP_INFO(get_logger(), "Metrics:\n"
+            "\t         Poses published:  %zu\n"
+            "\t         Nodes expanded:   %d\n"
+            "\t         Path length:      %.2f meters\n"
+            "\t         Computation time: %.2f seconds",
+            path.poses.size(), result.nodes_expanded, result.length_m, result.compute_time_s);
+          }
         }
       } else {
-        RCLCPP_WARN(
-          get_logger(), "Cannot publish route: planner status is %s",
+        RCLCPP_ERROR(
+          get_logger(), "Path failed. Status: %s",
           mission_level_route_planner::to_string(status));
-      }
-
-      _pathPublisher->publish(path);
-      if (!path.poses.empty()) {
-        RCLCPP_INFO(
-          get_logger(), "Path successfully generated with %zu poses published.",
-          path.poses.size());
       }
     }
   };

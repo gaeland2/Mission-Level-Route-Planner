@@ -6,5 +6,10 @@ launch:
       exec: "mission_route_planner_node"
       name: "Mission_Route_Planner"
       output: "screen"
+      env:
+        - name: "RCUTILS_COLORIZED_OUTPUT"
+          value: "1"
+        - name: "RCUTILS_CONSOLE_OUTPUT_FORMAT"
+          value: "[{severity}]: {message}"
       param:
         - from: "$(find-pkg-share mission_level_route_planner)/config/params.yaml"
