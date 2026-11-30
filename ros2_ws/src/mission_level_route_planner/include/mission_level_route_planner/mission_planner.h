@@ -41,7 +41,7 @@ public:
   // (TIMEOUT, MAX_ITERATIONS_REACHED, NO_PATH, ...). Path is in grid indices.
   PlanResult plan(const PlanRequest & request) const;
 
-  // Search guards passed to Dijkstra. Defaults are generous for a 100 m map.
+  // Search guards passed to AStar. Defaults are generous for a 100 m map.
   void set_search_limits(int max_iterations, double timeout_seconds)
   {
     max_iterations_ = max_iterations;

@@ -5,6 +5,7 @@
 
 #include "mission_level_route_planner/context.h"
 #include "mission_level_route_planner/dijkstra.h"
+#include "mission_level_route_planner/a_star.h"
 #include "mission_level_route_planner/grid.h"
 
 using namespace std;
@@ -19,7 +20,7 @@ struct Fixture
   Context ctx;
   Fixture(int nx, int ny, int nz, int connectivity = 6, double res = 1.0)
   : grid(make_shared<OccupancyGrid>(nx, ny, nz, res)),
-    ctx(grid, make_shared<Dijkstra>(grid, connectivity)) {}
+    ctx(grid, make_shared<AStar>(grid, connectivity)) {}
 };
 
 // A wall at x = 5 across the whole map, optionally with a gap at y = gap_y.

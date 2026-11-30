@@ -5,6 +5,7 @@
 
 #include "mission_level_route_planner/context.h"
 #include "mission_level_route_planner/dijkstra.h"
+#include "mission_level_route_planner/a_star.h"
 #include "mission_level_route_planner/grid.h"
 
 using namespace std;
@@ -19,7 +20,7 @@ struct Fixture
   Context ctx;
   Fixture(int nx, int ny, int nz, double res = 1.0, Waypoint origin = Waypoint{})
   : grid(make_shared<OccupancyGrid>(nx, ny, nz, res, origin)),
-    ctx(grid, make_shared<Dijkstra>(grid, 26)) {}
+    ctx(grid, make_shared<AStar>(grid, 26)) {}
 };
 }  // namespace
 

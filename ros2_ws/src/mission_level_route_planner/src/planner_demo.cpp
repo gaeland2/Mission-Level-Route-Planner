@@ -4,6 +4,7 @@
 
 #include "mission_level_route_planner/context.h"
 #include "mission_level_route_planner/dijkstra.h"
+#include "mission_level_route_planner/a_star.h"
 
 using namespace std;
 
@@ -14,7 +15,7 @@ int main()
   auto grid = make_shared<OccupancyGrid>(20, 20, 1, 1.0);
   for (int y = 0; y < 15; ++y) {grid->block({10, y, 0});}  // wall at x = 10, gap at the top
 
-  Context ctx(grid, make_shared<Dijkstra>(grid, 18));
+  Context ctx(grid, make_shared<AStar>(grid, 18));
   const PlanResult r = ctx.plan({2, 2, 0}, {17, 2, 0});
 
   printf(
