@@ -4,17 +4,18 @@
 #include <memory>
 
 #include "mission_level_route_planner/dijkstra.h"
+#include "mission_level_route_planner/a_star.h"
 #include "mission_level_route_planner/grid.h"
 
 using namespace std;
 using namespace mission_level_route_planner;
 
-TEST(DijkstraGuard, MaxIterationsReached)
+TEST(AStarGuard, MaxIterationsReached)
 {
   auto grid = make_shared<OccupancyGrid>(20, 20, 1);
 
   // Allow only one node expansion.
-  Dijkstra planner(grid, 6, 1, 5.0);
+  AStar planner(grid, 6, 1, 5.0);
 
   auto result = planner.execute_pathfinding({0, 0, 0}, {19, 19, 0});
 
@@ -23,12 +24,12 @@ TEST(DijkstraGuard, MaxIterationsReached)
   EXPECT_TRUE(result.path.empty());
 }
 
-TEST(DijkstraGuard, TimeoutReached)
+TEST(AStarGuard, TimeoutReached)
 {
   auto grid = make_shared<OccupancyGrid>(20, 20, 1);
 
   // Set the timeout to zero seconds.
-  Dijkstra planner(grid, 6, 100000, 0.0);
+  AStar planner(grid, 6, 100000, 0.0);
 
   auto result = planner.execute_pathfinding({0, 0, 0}, {19, 19, 0});
 
@@ -37,12 +38,12 @@ TEST(DijkstraGuard, TimeoutReached)
   EXPECT_TRUE(result.path.empty());
 }
 
-TEST(DijkstraGuard, GoalReachedAtIterationLimit)
+TEST(AStarGuard, GoalReachedAtIterationLimit)
 {
   auto grid = make_shared<OccupancyGrid>(2, 1, 1);
 
   // The goal requires two node expansions.
-  Dijkstra planner(grid, 6, 2, 5.0);
+  AStar planner(grid, 6, 2, 5.0);
 
   auto result = planner.execute_pathfinding({0, 0, 0}, {1, 0, 0});
 

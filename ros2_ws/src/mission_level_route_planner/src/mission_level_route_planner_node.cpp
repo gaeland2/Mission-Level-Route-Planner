@@ -43,7 +43,7 @@ class MissionRoutePlannerNode : public rclcpp::Node
       start_pose= this->get_parameter("start_pose").as_double_array();
       this->declare_parameter<double>("safety_margin", 0.0);
       this->declare_parameter<double>("extra_margin", 0.0);
-      // Search guards for Dijkstra (see MissionPlanner::set_search_limits)
+      // Search guards for AStar (see MissionPlanner::set_search_limits)
       this->declare_parameter<int>("max_iterations", 2147483647);
       this->declare_parameter<double>("planning_timeout_s", 120.0);
 

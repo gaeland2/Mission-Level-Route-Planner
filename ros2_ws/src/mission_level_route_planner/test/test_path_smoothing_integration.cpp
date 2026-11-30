@@ -5,6 +5,7 @@
 
 #include "mission_level_route_planner/context.h"
 #include "mission_level_route_planner/dijkstra.h"
+#include "mission_level_route_planner/a_star.h"
 #include "mission_level_route_planner/grid.h"
 
 using namespace std;
@@ -31,16 +32,16 @@ TEST(PathSmoothingIntegration, OptionalSmoothing)
 {
   auto grid = make_shared<OccupancyGrid>(10, 10, 1);
 
-  auto dijkstra = make_shared<Dijkstra>(grid);
-  Context context(grid, dijkstra);
+  auto astar = make_shared<AStar>(grid);
+  Context context(grid, astar);
 
   Index start = {0, 0, 0};
   Index goal = {5, 0, 0};
 
-  // Run Dijkstra without smoothing.
+  // Run AStar without smoothing.
   PlanResult original = context.plan(start, goal, false);
 
-  // Run Dijkstra with smoothing enabled.
+  // Run AStar with smoothing enabled.
   PlanResult smoothed = context.plan(start, goal, true);
 
   ASSERT_TRUE(original.success());

@@ -13,8 +13,13 @@ using namespace std;
 namespace mission_level_route_planner
 {
 
-Dijkstra::Dijkstra(shared_ptr<OccupancyGrid> grid, int connectivity, int max_iterations, double timeout_seconds)
-: grid_(move(grid)), connectivity_(connectivity), max_iterations_(max_iterations), timeout_seconds_(timeout_seconds)
+Dijkstra::Dijkstra(
+  shared_ptr<OccupancyGrid> grid, int connectivity, int max_iterations,
+  double timeout_seconds)
+: grid_(move(grid)),
+  connectivity_(connectivity),
+  max_iterations_(max_iterations),
+  timeout_seconds_(timeout_seconds)
 {
 }
 

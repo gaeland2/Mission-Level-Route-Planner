@@ -4,6 +4,7 @@
 #include <stdexcept>
 #include <utility>
 #include "mission_level_route_planner/dijkstra.h"
+#include "mission_level_route_planner/a_star.h"
 
 using namespace std;
 
@@ -56,8 +57,8 @@ PlanResult MissionPlanner::plan(const PlanRequest & request) const
   const Index startIndex = grid_->to_index(request.startPose);
   const Index endIndex = grid_->to_index(request.endPose);
 
-  Dijkstra djk(grid_, 26, max_iterations_, timeout_seconds_);
-  return djk.execute_pathfinding(startIndex, endIndex);
+  AStar astar(grid_, 26, max_iterations_, timeout_seconds_);
+  return astar.execute_pathfinding(startIndex, endIndex);
 }
 
 vector<Waypoint> MissionPlanner::getMissionPath(const PlanRequest & request) const

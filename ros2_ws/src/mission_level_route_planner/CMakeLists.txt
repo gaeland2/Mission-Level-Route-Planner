@@ -20,6 +20,7 @@ find_package(geometry_msgs REQUIRED)
 add_library(route_planner_core
   src/grid.cpp
   src/dijkstra.cpp
+  src/a_star.cpp
   src/context.cpp
   src/path_smoother.cpp
   src/metrics.cpp
