@@ -74,6 +74,9 @@ if(BUILD_TESTING)
 
   ament_add_gtest(test_path_smoothing_integration test/test_path_smoothing_integration.cpp)
   target_link_libraries(test_path_smoothing_integration route_planner_core)
+
+  ament_add_gtest(test_replanning test/test_replanning.cpp)
+  target_link_libraries(test_replanning route_planner_core)
 endif()
 
 ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
