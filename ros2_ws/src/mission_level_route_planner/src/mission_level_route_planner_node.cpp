@@ -1,7 +1,12 @@
 #include <cstdio>
 #include "rclcpp/rclcpp.hpp"
 #include <chrono>
+#include <cmath>
+#include <functional>
+#include <memory>
+#include <mutex>
 #include <string>
+#include <vector>
 
 #include <algorithm>
 #include <cmath>
@@ -10,6 +15,8 @@
 #include <octomap_msgs/srv/get_octomap.hpp>
 #include <octomap_msgs/conversions.h>
 #include "mission_level_route_planner/grid.h"
+#include "mission_level_route_planner/context.h"
+#include "mission_level_route_planner/dijkstra.h"
 #include <optional>
 
 
@@ -70,6 +77,7 @@ class MissionRoutePlannerNode : public rclcpp::Node
       const int ny = static_cast<int>(std::ceil((max_y - min_y) / res));
       const int nz = static_cast<int>(std::ceil((max_z - min_z) / res));
 
+      const Waypoint origin{min_x, min_y, min_z};
       auto grid = std::make_shared<OccupancyGrid>(nx, ny, nz, res, origin);
 
       //being filling occupancy grid
@@ -113,8 +121,10 @@ class MissionRoutePlannerNode : public rclcpp::Node
       std::shared_ptr<OccupancyGrid> grid;
       //<optional> meaning grid can be null at start if octomap is not available
 
+      std::vector<Waypoint> current_path_;
+
       
-    void octomapCallback(
+        void octomapCallback(
         const octomap_msgs::msg::Octomap::SharedPtr msg)
     {
         octomap::AbstractOcTree* abstract = octomap_msgs::msgToMap(*msg);
@@ -139,18 +149,63 @@ class MissionRoutePlannerNode : public rclcpp::Node
         std::lock_guard<std::mutex> lock(_octreeMutex);
         _octree.reset(tree);   // takes ownership, frees the previous tree
 
-        //BUILDS GRID HERE.
-        grid = this->getOccupancyGrid(Waypoint{start_pose[0], start_pose[1], start_pose[2]}, _octree);
-        if(!grid)
+        grid = this->getOccupancyGrid(_octree);
+        if (!grid)
         {
-           RCLCPP_WARN(get_logger(), "grid is not built");
-        }
-        else
-        {
-          RCLCPP_INFO(rclcpp::get_logger("rclcpp"), "OccupancyGrid is built, pointed by grid variable.");
+          RCLCPP_ERROR(get_logger(), "Occupancy grid could not be built; cannot plan route");
+          return;
         }
 
+        const auto start_pose = this->get_parameter("start_pose").as_double_array();
+        const auto goal_pose = this->get_parameter("goal_pose").as_double_array();
+        if (start_pose.size() != 3 || goal_pose.size() != 3 ||
+          !std::all_of(start_pose.begin(), start_pose.end(), [](double value) {
+            return std::isfinite(value);
+          }) ||
+          !std::all_of(goal_pose.begin(), goal_pose.end(), [](double value) {
+            return std::isfinite(value);
+          }))
+        {
+          RCLCPP_FATAL(
+            get_logger(), "start_pose and goal_pose must each contain three finite coordinates");
+          rclcpp::shutdown();
+          return;
+        }
 
+        if (!current_path_.empty())
+        {
+          if (grid->is_path_free(current_path_))
+          {
+            RCLCPP_INFO(get_logger(), "Map update received; current route remains clear");
+            return;
+          }
+
+          RCLCPP_WARN(
+            get_logger(), "Map update blocks the current route; discarding it and replanning");
+          current_path_.clear();
+        }
+
+        const Waypoint start{start_pose[0], start_pose[1], start_pose[2]};
+        const Waypoint goal{goal_pose[0], goal_pose[1], goal_pose[2]};
+        Context context(grid, std::make_shared<Dijkstra>(grid));
+        const PlanResult result = context.plan(grid->to_index(start), grid->to_index(goal));
+        if (!result.success())
+        {
+          RCLCPP_ERROR(
+            get_logger(),
+            "No route currently exists from the configured start_pose to goal_pose "
+            "(planner status %d). Waiting for another map update.",
+            static_cast<int>(result.status));
+          return;
+        }
+
+        current_path_.reserve(result.path.size());
+        for (const Index & cell : result.path) {
+          current_path_.push_back(grid->to_world(cell));
+        }
+        RCLCPP_INFO(
+          get_logger(), "Route found with %zu waypoints (%.2f m)",
+          result.path.size(), result.length_m);
     }
   };
 

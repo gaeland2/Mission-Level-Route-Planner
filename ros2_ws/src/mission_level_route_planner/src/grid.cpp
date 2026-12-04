@@ -169,4 +169,36 @@ Index OccupancyGrid::to_index(const Waypoint & p) const
     static_cast<int>(floor((p.z - origin_.z) / resolution_))};
 }
 
+
+bool OccupancyGrid::is_path_free(const vector<Waypoint> & path) const
+{
+  if (path.empty()) {return false;}
+
+  const double max_step = resolution_ / 2.0;
+  for (size_t i = 0; i < path.size(); ++i) {
+    const Waypoint & from = path[i];
+    if (!isfinite(from.x) || !isfinite(from.y) || !isfinite(from.z)) {return false;}
+    if (!is_free(to_index(from))) {return false;}
+
+    if (i + 1 == path.size()) {continue;}
+    const Waypoint & to = path[i + 1];
+    if (!isfinite(to.x) || !isfinite(to.y) || !isfinite(to.z)) {return false;}
+
+    const double dx = to.x - from.x;
+    const double dy = to.y - from.y;
+    const double dz = to.z - from.z;
+    const double distance = sqrt(dx * dx + dy * dy + dz * dz);
+    const size_t steps = static_cast<size_t>(ceil(distance / max_step));
+    for (size_t step = 1; step < steps; ++step) {
+      const double fraction = static_cast<double>(step) / steps;
+      const Waypoint sample{
+        from.x + fraction * dx,
+        from.y + fraction * dy,
+        from.z + fraction * dz};
+      if (!is_free(to_index(sample))) {return false;}
+    }
+  }
+  return true;
+}
+
 }  // namespace mission_level_route_planner

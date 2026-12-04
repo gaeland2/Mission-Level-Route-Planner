@@ -148,3 +148,33 @@ TEST(Grid, WorldIndexRoundTrip)
   EXPECT_EQ(g.to_index(g.to_world(n)), n);
   EXPECT_EQ(g.from_id(g.to_id(n)), n);
 }
+
+TEST(Grid, PathRemainsFreeWhenMapUpdateAddsObstacleElsewhere)
+{
+  OccupancyGrid g(10, 10, 1);
+  const vector<Waypoint> path{{0.5, 0.5, 0.5}, {1.5, 0.5, 0.5}, {2.5, 0.5, 0.5}};
+
+  g.block({5, 5, 0});
+
+  EXPECT_TRUE(g.is_path_free(path));
+}
+
+TEST(Grid, PathIsBlockedWhenMapUpdateAddsObstacleOnRoute)
+{
+  OccupancyGrid g(10, 10, 1);
+  const vector<Waypoint> path{{0.5, 0.5, 0.5}, {1.5, 0.5, 0.5}, {2.5, 0.5, 0.5}};
+
+  g.block({1, 0, 0});
+
+  EXPECT_FALSE(g.is_path_free(path));
+}
+
+TEST(Grid, PathValidationChecksBetweenWaypoints)
+{
+  OccupancyGrid g(12, 4, 4, 0.25);
+  const vector<Waypoint> path{{0.5, 0.5, 0.5}, {2.5, 0.5, 0.5}};
+
+  g.block({6, 2, 2});
+
+  EXPECT_FALSE(g.is_path_free(path));
+}

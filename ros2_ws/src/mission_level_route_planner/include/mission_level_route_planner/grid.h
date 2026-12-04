@@ -60,6 +60,7 @@ public:
 
   Waypoint to_world(const Index & n) const;   // center of the cell
   Index to_index(const Waypoint & p) const;
+  bool is_path_free(const vector<Waypoint> & path) const;
 
   double resolution() const {return resolution_;}
 
