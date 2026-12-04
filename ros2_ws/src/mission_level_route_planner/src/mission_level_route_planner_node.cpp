@@ -15,6 +15,8 @@
 #include <geometry_msgs/msg/pose_with_covariance_stamped.hpp>
 #include <geometry_msgs/msg/pose_stamped.hpp>
 #include <geometry_msgs/msg/point.hpp>
+#include <mavros_msgs/msg/waypoint.hpp>
+#include <mavros_msgs/srv/waypoint_push.hpp>
 #include <nav_msgs/msg/path.hpp>
 
 #include "mission_level_route_planner/mission_planner.h"
@@ -46,6 +48,13 @@ class MissionRoutePlannerNode : public rclcpp::Node
       // Search guards for AStar (see MissionPlanner::set_search_limits)
       this->declare_parameter<int>("max_iterations", 2147483647);
       this->declare_parameter<double>("planning_timeout_s", 120.0);
+      this->declare_parameter<double>("mission_origin_latitude_deg", -999.0);
+      this->declare_parameter<double>("mission_origin_longitude_deg", -999.0);
+      this->declare_parameter<double>("mission_origin_altitude_relative_to_home_m", 0.0);
+      this->declare_parameter<std::string>(
+        "mission_push_service", "/mavros/mission/push");
+      _missionPushClient = create_client<mavros_msgs::srv::WaypointPush>(
+        get_parameter("mission_push_service").as_string());
 
       //Declare rviz listener
       _initialPoseSubscription = create_subscription<geometry_msgs::msg::PoseWithCovarianceStamped>(
@@ -76,6 +85,7 @@ class MissionRoutePlannerNode : public rclcpp::Node
       //RCLCPP_INFO(this->get_logger(), "Running Node ");
 
       this->set_parameters(all_new_parameters);
+      sendQueuedMission();
     }
     
     std::vector<double> getStartPose(){
@@ -130,11 +140,15 @@ class MissionRoutePlannerNode : public rclcpp::Node
       rclcpp::Subscription<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr _initialPoseSubscription;
       rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr _goalPoseSubscription;
       rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr _pathPublisher;
+      rclcpp::Client<mavros_msgs::srv::WaypointPush>::SharedPtr _missionPushClient;
 
       /// Paramater variables, i.e goal_pose, start pose
       std::vector<double> start_pose; 
       std::vector<double> goal_pose; 
       rclcpp::TimerBase::SharedPtr timer_;
+      std::vector<mavros_msgs::msg::Waypoint> queuedMission_;
+      std::vector<mavros_msgs::msg::Waypoint> lastUploadedMission_;
+      bool missionUploadPending_{false};
 
       //Octree variables
       std::shared_ptr<octomap::OcTree> _octree;
@@ -267,6 +281,7 @@ class MissionRoutePlannerNode : public rclcpp::Node
           }
 
           _pathPublisher->publish(path);
+          uploadMission(path);
           
           if (!path.poses.empty()) {
             RCLCPP_INFO(get_logger(), "Path \033[92msuccessfully\033[0m generated.");
@@ -285,12 +300,185 @@ class MissionRoutePlannerNode : public rclcpp::Node
           mission_level_route_planner::to_string(status));
       }
     }
+
+    static bool sameMission(
+      const std::vector<mavros_msgs::msg::Waypoint> & lhs,
+      const std::vector<mavros_msgs::msg::Waypoint> & rhs)
+    {
+      if (lhs.size() != rhs.size()) {
+        return false;
+      }
+      for (size_t i = 0; i < lhs.size(); ++i) {
+        if (lhs[i].frame != rhs[i].frame ||
+          lhs[i].command != rhs[i].command ||
+          lhs[i].is_current != rhs[i].is_current ||
+          lhs[i].autocontinue != rhs[i].autocontinue ||
+          lhs[i].x_lat != rhs[i].x_lat ||
+          lhs[i].y_long != rhs[i].y_long ||
+          lhs[i].z_alt != rhs[i].z_alt)
+        {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    std::optional<std::vector<mavros_msgs::msg::Waypoint>> makeMission(
+      const nav_msgs::msg::Path & path)
+    {
+      const double latitude_deg =
+        get_parameter("mission_origin_latitude_deg").as_double();
+      const double longitude_deg =
+        get_parameter("mission_origin_longitude_deg").as_double();
+      const double origin_altitude =
+        get_parameter("mission_origin_altitude_relative_to_home_m").as_double();
+
+      if (!std::isfinite(latitude_deg) || latitude_deg < -90.0 || latitude_deg > 90.0 ||
+        !std::isfinite(longitude_deg) || longitude_deg < -180.0 || longitude_deg > 180.0 ||
+        !std::isfinite(origin_altitude))
+      {
+        RCLCPP_ERROR_THROTTLE(
+          get_logger(), *get_clock(), 5000,
+          "Mission upload skipped: configure valid ENU origin latitude, longitude, and altitude parameters.");
+        return std::nullopt;
+      }
+
+      constexpr double wgs84_a = 6378137.0;
+      constexpr double wgs84_e2 = 6.69437999014e-3;
+      const double latitude = latitude_deg * M_PI / 180.0;
+      const double longitude = longitude_deg * M_PI / 180.0;
+      const double sin_lat = std::sin(latitude);
+      const double cos_lat = std::cos(latitude);
+      const double sin_lon = std::sin(longitude);
+      const double cos_lon = std::cos(longitude);
+      const double prime_vertical_radius =
+        wgs84_a / std::sqrt(1.0 - wgs84_e2 * sin_lat * sin_lat);
+      const double origin_x = prime_vertical_radius * cos_lat * cos_lon;
+      const double origin_y = prime_vertical_radius * cos_lat * sin_lon;
+      const double origin_z =
+        prime_vertical_radius * (1.0 - wgs84_e2) * sin_lat;
+      const double second_eccentricity_squared =
+        wgs84_e2 / (1.0 - wgs84_e2);
+
+      std::vector<mavros_msgs::msg::Waypoint> mission;
+      mission.reserve(path.poses.size());
+      for (size_t i = 0; i < path.poses.size(); ++i) {
+        const auto & position = path.poses[i].pose.position;
+        if (!std::isfinite(position.x) || !std::isfinite(position.y) ||
+          !std::isfinite(position.z))
+        {
+          RCLCPP_ERROR(get_logger(), "Mission upload skipped: path contains a non-finite pose.");
+          return std::nullopt;
+        }
+
+        const double ecef_x = origin_x -
+          sin_lon * position.x - sin_lat * cos_lon * position.y +
+          cos_lat * cos_lon * position.z;
+        const double ecef_y = origin_y +
+          cos_lon * position.x - sin_lat * sin_lon * position.y +
+          cos_lat * sin_lon * position.z;
+        const double ecef_z = origin_z +
+          cos_lat * position.y + sin_lat * position.z;
+        const double horizontal_radius = std::hypot(ecef_x, ecef_y);
+        const double theta = std::atan2(ecef_z * wgs84_a, horizontal_radius *
+          wgs84_a * std::sqrt(1.0 - wgs84_e2));
+        const double sin_theta = std::sin(theta);
+        const double cos_theta = std::cos(theta);
+        const double latitude_out = std::atan2(
+          ecef_z + second_eccentricity_squared *
+          wgs84_a * std::sqrt(1.0 - wgs84_e2) * sin_theta * sin_theta * sin_theta,
+          horizontal_radius - wgs84_e2 * wgs84_a *
+          cos_theta * cos_theta * cos_theta);
+        const double longitude_out = std::atan2(ecef_y, ecef_x);
+
+        mavros_msgs::msg::Waypoint waypoint;
+        waypoint.frame = mavros_msgs::msg::Waypoint::FRAME_GLOBAL_REL_ALT;
+        waypoint.command = 16;  // MAV_CMD_NAV_WAYPOINT
+        waypoint.is_current = i == 0;
+        waypoint.autocontinue = true;
+        waypoint.x_lat = latitude_out * 180.0 / M_PI;
+        waypoint.y_long = longitude_out * 180.0 / M_PI;
+        waypoint.z_alt = origin_altitude + position.z;
+        mission.push_back(waypoint);
+      }
+      return mission;
+    }
+
+    void uploadMission(const nav_msgs::msg::Path & path)
+    {
+      const auto mission = makeMission(path);
+      if (!mission || mission->empty()) {
+        return;
+      }
+
+      if (missionUploadPending_) {
+        queuedMission_ = *mission;
+        return;
+      }
+      if (sameMission(lastUploadedMission_, *mission)) {
+        queuedMission_.clear();
+        return;
+      }
+
+      queuedMission_ = *mission;
+      sendQueuedMission();
+    }
+
+    void sendQueuedMission()
+    {
+      if (missionUploadPending_ || queuedMission_.empty()) {
+        return;
+      }
+      if (!_missionPushClient->service_is_ready()) {
+        RCLCPP_WARN_THROTTLE(
+          get_logger(), *get_clock(), 5000,
+          "Mission upload pending: MAVROS mission-push service is unavailable.");
+        return;
+      }
+
+      auto request = std::make_shared<mavros_msgs::srv::WaypointPush::Request>();
+      request->start_index = 0;
+      request->waypoints = queuedMission_;
+      const auto requested_mission = queuedMission_;
+      missionUploadPending_ = true;
+
+      _missionPushClient->async_send_request(
+        request,
+        [this, requested_mission](
+          rclcpp::Client<mavros_msgs::srv::WaypointPush>::SharedFuture future)
+        {
+          missionUploadPending_ = false;
+          const auto response = future.get();
+          if (!response->success ||
+            response->wp_transfered != requested_mission.size())
+          {
+            RCLCPP_ERROR(
+              get_logger(), "MAVROS mission upload failed (success=%s, transferred=%u/%zu).",
+              response->success ? "true" : "false",
+              response->wp_transfered, requested_mission.size());
+            if (sameMission(queuedMission_, requested_mission)) {
+              queuedMission_.clear();
+            } else {
+              sendQueuedMission();
+            }
+            return;
+          }
+
+          lastUploadedMission_ = requested_mission;
+          RCLCPP_INFO(
+            get_logger(), "Uploaded %zu mission waypoints to MAVROS.",
+            requested_mission.size());
+          if (sameMission(queuedMission_, requested_mission)) {
+            queuedMission_.clear();
+          } else {
+            sendQueuedMission();
+          }
+        });
+    }
   };
 
 
 
-  //Everything goes here once we connect everything
-  //->get list of points from goal pose to end pose ->publish path to mavros
 int main(int argc, char ** argv)
 {
   (void) argc;

@@ -13,8 +13,7 @@
   <depend>octomap_msgs</depend>
   <depend>geometry_msgs</depend>
   <depend>nav_msgs</depend>
-
-  <!-- Add rclcpp, geometry_msgs, nav_msgs, octomap_msgs, octomap, mavros_msgs here once the ROS layer exists. -->
+  <depend>mavros_msgs</depend>
 
   <test_depend>ament_cmake_gtest</test_depend>
 

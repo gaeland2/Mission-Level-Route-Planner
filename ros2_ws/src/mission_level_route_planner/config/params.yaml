@@ -1,6 +1,10 @@
 Mission_Route_Planner:
   ros__parameters:
-    safety_margin: 1.0
+    safety_margin: 3.0
     extra_margin: 0.5
     max_iterations: 2147483647
     planning_timeout_s: 120.0
+    mission_origin_latitude_deg: 0.0
+    mission_origin_longitude_deg: 0.0
+    mission_origin_altitude_relative_to_home_m: 0.0
+    mission_push_service: "/mavros/mission/push"
