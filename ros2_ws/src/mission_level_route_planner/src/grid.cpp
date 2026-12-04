@@ -18,7 +18,8 @@ OccupancyGrid::OccupancyGrid(int nx, int ny, int nz, double resolution, Waypoint
 {
 }
 
-void OccupancyGrid::set_safety_margin(double radius_m)
+void OccupancyGrid::set_safety_margin(
+  double radius_m, const std::function<void(double)> & progress)
 {
   if (radius_m < 0.0) {
     throw invalid_argument("safety margin must not be negative");
@@ -49,10 +50,27 @@ void OccupancyGrid::set_safety_margin(double radius_m)
   margin_offsets_ = move(offsets);
 
   // Rebuild the cover counts from the real obstacles.
+  const size_t occupied_count = static_cast<size_t>(
+    count(occupied_.begin(), occupied_.end(), uint8_t{1}));
+  if (progress) {progress(0);}
   fill(cover_.begin(), cover_.end(), 0);
+  size_t processed = 0;
+  int next_tenth_percent = 1;
   for (int id = 0; id < cell_count(); ++id) {
-    if (occupied_[id]) {apply_margin(from_id(id), +1);}
+    if (occupied_[id]) {
+      apply_margin(from_id(id), +1);
+      ++processed;
+      if (progress && occupied_count > 0) {
+        const int tenth_percent =
+          static_cast<int>(1000.0 * processed / occupied_count);
+        while (tenth_percent >= next_tenth_percent && next_tenth_percent < 1000) {
+          progress(next_tenth_percent / 10.0);
+          ++next_tenth_percent;
+        }
+      }
+    }
   }
+  if (progress) {progress(100);}
 }
 
 void OccupancyGrid::apply_margin(const Index & n, int delta)

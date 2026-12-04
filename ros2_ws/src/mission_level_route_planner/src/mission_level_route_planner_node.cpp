@@ -1,7 +1,13 @@
 #include <cstdio>
 #include "rclcpp/rclcpp.hpp"
 #include <chrono>
+#include <cstdlib>
+#include <iomanip>
+#include <iostream>
+#include <sstream>
 #include <string>
+#include <sys/ioctl.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <cmath>
@@ -37,6 +43,7 @@ class MissionRoutePlannerNode : public rclcpp::Node
           "/octomap_binary",
           rclcpp::QoS(10),
           std::bind(&MissionRoutePlannerNode::octomapCallback, this, std::placeholders::_1));
+      RCLCPP_INFO(get_logger(), "Waiting for server to publish OctoMap...");
 
 
       //Declaring paramater
@@ -236,8 +243,49 @@ class MissionRoutePlannerNode : public rclcpp::Node
 
       RCLCPP_INFO(get_logger(), "Building occupancy grid...");
       grid = getOccupancyGrid(_octree);
-      grid->set_safety_margin(this->get_parameter("safety_margin").as_double());
       RCLCPP_INFO(get_logger(), "Occupancy grid complete.");
+
+      RCLCPP_INFO(get_logger(), "Applying safety margin...");
+      grid->set_safety_margin(
+        this->get_parameter("safety_margin").as_double(),
+        [this](double percent) {
+          std::ostringstream percentage_stream;
+          if (percent >= 100.0) {
+            percentage_stream << "[100%]";
+          } else {
+            percentage_stream << '[' << std::fixed << std::setprecision(1) <<
+              percent << "%]";
+          }
+          const std::string percentage = percentage_stream.str();
+          int bar_width = 30;
+          const bool interactive = isatty(STDOUT_FILENO);
+          if (interactive) {
+            struct winsize terminal_size {};
+            if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &terminal_size) == 0 &&
+              terminal_size.ws_col > 0)
+            {
+              const int fixed_width = static_cast<int>(percentage.size()) + 3;
+              bar_width = std::max(
+                1, static_cast<int>(terminal_size.ws_col) - fixed_width);
+            }
+          }
+          const int filled = static_cast<int>(percent * bar_width / 100.0);
+          std::string progress = percentage + " [";
+          progress.append(filled, '#');
+          progress.append(bar_width - filled, '-');
+          progress += "]";
+
+          if (interactive) {
+            std::cout << "\r\033[2K" << progress << std::flush;
+            if (percent == 100) {
+              std::cout << '\n' << std::flush;
+            }
+          } else {
+            RCLCPP_INFO(get_logger(), "%s", progress.c_str());
+          }
+        });
+      RCLCPP_INFO(get_logger(), "Safety margin applied.");
+      
       publishPath();
     }
 
@@ -287,10 +335,10 @@ class MissionRoutePlannerNode : public rclcpp::Node
             RCLCPP_INFO(get_logger(), "Path \033[92msuccessfully\033[0m generated.");
 
             RCLCPP_INFO(get_logger(), "Metrics:\n"
-            "\t         Poses published:  %zu\n"
-            "\t         Nodes expanded:   %d\n"
-            "\t         Path length:      %.2f meters\n"
-            "\t         Computation time: %.2f seconds",
+            "\t  Poses published:  %zu\n"
+            "\t  Nodes expanded:   %d\n"
+            "\t  Path length:      %.2f meters\n"
+            "\t  Computation time: %.2f seconds",
             path.poses.size(), result.nodes_expanded, result.length_m, result.compute_time_s);
           }
         }
@@ -484,6 +532,12 @@ int main(int argc, char ** argv)
   (void) argc;
   (void) argv;
 
+  if (std::getenv("RCUTILS_CONSOLE_OUTPUT_FORMAT") == nullptr &&
+    setenv("RCUTILS_CONSOLE_OUTPUT_FORMAT", "[{severity}]: {message}", 0) != 0)
+  {
+    std::perror("Failed to set ROS console output format");
+    return 1;
+  }
 
   rclcpp::init(argc, argv);
   auto node = std::make_shared<MissionRoutePlannerNode>();

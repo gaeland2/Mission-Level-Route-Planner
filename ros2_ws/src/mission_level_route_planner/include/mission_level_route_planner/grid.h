@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 #include "mission_level_route_planner/models.h"
@@ -36,7 +37,8 @@ public:
   // obstacle. The margin is a sphere, so it is the same in all three directions. It is applied
   // to obstacles outside the altitude limits too. 0 turns it off.
   // Throws invalid_argument if radius_m is negative or so large that it is not supported.
-  void set_safety_margin(double radius_m);
+  void set_safety_margin(
+    double radius_m, const std::function<void(double)> & progress = {});
   double safety_margin() const {return margin_m_;}
 
   // Restrict flying to min_z_m..max_z_m (meters in the map frame, z up). A cell is allowed

@@ -110,6 +110,27 @@ TEST(SafetyMargin, ChangingTheMarginRebuildsIt)
   EXPECT_FALSE(f.grid->is_free({7, 7, 7}));
 }
 
+TEST(SafetyMargin, ReportsProgressWhenRebuildingTheMargin)
+{
+  Fixture f(11, 11, 11);
+  f.grid->block({5, 5, 5});
+  f.grid->block({6, 5, 5});
+  f.grid->block({7, 5, 5});
+  vector<double> progress;
+
+  f.grid->set_safety_margin(1.0, [&progress](double percent) {
+    progress.push_back(percent);
+  });
+
+  ASSERT_FALSE(progress.empty());
+  EXPECT_EQ(progress.front(), 0);
+  EXPECT_EQ(progress.back(), 100.0);
+  EXPECT_TRUE(is_sorted(progress.begin(), progress.end()));
+  EXPECT_TRUE(any_of(progress.begin(), progress.end(), [](double percent) {
+    return abs(percent - 33.3) < 1e-9;
+  }));
+}
+
 TEST(SafetyMargin, UnblockKeepsCellsCoveredByAnotherObstacle)
 {
   Fixture f(15, 15, 1);
